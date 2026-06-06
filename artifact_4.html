@@ -1,0 +1,437 @@
+<script>
+  // ======= STRIPE placeholders (backend creates session) =======
+  const STRIPE = {
+    publishableKey: "STRIPE_PUBLISHABLE_KEY",
+    monthlyPriceId: "price_1Tf8CCFiax9ZHkWkewXf7iCk",
+    yearlyPriceId: "price_1Tf8CCFiax9ZHkFc4hQd7C"
+  };
+
+  // ======= Utilities =======
+  const $ = (id) => document.getElementById(id);
+  const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+
+  const fmt = (n, digits=0) => {
+    if (n === null || n === undefined || Number.isNaN(n)) return "—";
+    return Number(n).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  };
+
+  const fmtSmart = (n) => {
+    if (n === null || n === undefined || Number.isNaN(n)) return "—";
+    const abs = Math.abs(n);
+    const digits = abs >= 100 ? 0 : abs >= 10 ? 1 : 2;
+    return Number(n).toLocaleString(undefined, { maximumFractionDigits: digits });
+  };
+
+  const toast = (title, msg) => {
+    $("toastTitle").textContent = title || "Notice";
+    $("toastMsg").textContent = msg || "";
+    $("toast").style.display = "block";
+    clearTimeout(window.__toastT);
+    window.__toastT = setTimeout(()=> $("toast").style.display = "none", 3200);
+  };
+
+  const parseGoal = (goal) => {
+    if (goal === "lose") return { delta: -500, label: "Fat loss" };
+    if (goal === "gain") return { delta: +500, label: "Muscle/weight gain" };
+    return { delta: 0, label: "Maintenance" };
+  };
+
+  const bmiCategory = (bmi) => {
+    if (bmi < 18.5) return { label: "Underweight", meter: 25 };
+    if (bmi < 25) return { label: "Healthy weight", meter: 55 };
+    if (bmi < 30) return { label: "Overweight", meter: 75 };
+    return { label: "Obesity", meter: 95 };
+  };
+
+  // ======= Calculators #1–#12 =======
+
+  // #1 BMI
+  function calcBMI({heightCm, weightKg}){
+    const h = heightCm/100;
+    return weightKg/(h*h);
+  }
+
+  // #2 BMR (Mifflin–St Jeor)
+  function calcBMR({sex, age, heightCm, weightKg}){
+    if (sex === "male"){
+      return 10*weightKg + 6.25*heightCm - 5*age + 5;
+    }
+    return 10*weightKg + 6.25*heightCm - 5*age - 161;
+  }
+
+  // #3 TDEE
+  function calcTDEE({bmr, activity}){
+    return bmr * activity;
+  }
+
+  // #4 Goal calories (±500 from TDEE)
+  function calcTargetCalories({tdee, goal}){
+    const g = parseGoal(goal);
+    return tdee + g.delta;
+  }
+
+  // #5 Body fat % (BMI-based estimate)
+  function estimateBodyFatPercent({bmi, sex}){
+    // male: BF% ≈ 1.20*bmi - 10.8
+    // female: BF% ≈ 1.48*bmi - 11.8
+    const raw = (sex === "male") ? (1.20*bmi - 10.8) : (1.48*bmi - 11.8);
+    return clamp(raw, 5, 45);
+  }
+
+  // #6 Lean body mass
+  function calcLeanBodyMass({weightKg, bodyFatPct}){
+    return weightKg * (1 - bodyFatPct/100);
+  }
+
+  // #7 Ideal weight range (Miller approximation)
+  function millerIdealWeightKgRange({heightCm, sex}){
+    const heightIn = heightCm / 2.54;
+    const base = heightIn - 60;
+    const idealLb = (sex === "male") ? (56.2 + 1.41*base) : (53.1 + 1.36*base);
+    const idealKg = idealLb * 0.45359237;
+    return { idealKg, lowKg: idealKg*0.90, highKg: idealKg*1.10 };
+  }
+
+  // #8 Macro split
+  function macroPreset(goal){
+    if (goal === "lose") return { proteinPct: 35, carbsPct: 40, fatPct: 25 };
+    if (goal === "gain") return { proteinPct: 30, carbsPct: 45, fatPct: 25 };
+    return { proteinPct: 30, carbsPct: 40, fatPct: 30 }; // maintenance
+  }
+
+  function calcMacros({calories, goal}){
+    const preset = macroPreset(goal);
+    const cals = Math.max(1200, calories);
+    const proteinKcal = cals * (preset.proteinPct/100);
+    const carbsKcal = cals * (preset.carbsPct/100);
+    const fatKcal = cals * (preset.fatPct/100);
+
+    return {
+      preset,
+      proteinG: proteinKcal/4,
+      carbsG: carbsKcal/4,
+      fatG: fatKcal/9
+    };
+  }
+
+  // #9 Water intake
+  function calcWaterL({weightKg}){
+    return weightKg * 0.035;
+  }
+
+  // #10 Sleep recommendation
+  function sleepRecommendation({goal, activity, trainingFrequency}){
+    const base = (goal === "gain") ? {lo:8.0, hi:9.0}
+      : (goal === "lose") ? {lo:7.5, hi:8.0}
+      : {lo:7.5, hi:8.5};
+
+    const bump = (activity >= 1.725 || trainingFrequency >= 5) ? 0.25 : 0;
+    return { lo: base.lo + bump, hi: base.hi + bump };
+  }
+
+  // #11 Heart rate zones (HRmax = 208 - 0.7*age)
+  function hrZones({age}){
+    const hrMax = 208 - 0.7*age;
+    return {
+      hrMax,
+      fatLow: 0.60*hrMax,
+      fatHigh: 0.70*hrMax,
+      cardioLow: 0.70*hrMax,
+      cardioHigh: 0.80*hrMax
+    };
+  }
+
+  // #12 Weight to goal (estimate pace)
+  function kgWeeklyDeltaForGoal(goal){
+    if (goal === "lose") return -0.45;
+    if (goal === "gain") return +0.45;
+    return 0;
+  }
+
+  function estimateWeeksToReach({currentKg, goalKg, weeklyDeltaKg}){
+    if (!weeklyDeltaKg) return null;
+    const diff = goalKg - currentKg;
+    const weeks = diff / weeklyDeltaKg;
+    if (!Number.isFinite(weeks) || weeks < 0) return 0;
+    return Math.ceil(weeks);
+  }
+
+  // ======= Meal + Workout (derived) =======
+  function workoutPlanText({goal, trainingFrequency}){
+    const days = clamp(Number(trainingFrequency) || 3, 0, 7);
+    const strengthDays = clamp(days, 2, 6);
+    const cardioDays = clamp(Math.floor(days/2), 0, 3);
+    const mode = (goal === "lose") ? "Fat loss" : (goal === "gain") ? "Lean gain" : "Maintenance";
+
+    return `
+      <b>${mode}</b> — ${days} days/week<br><br>
+      • <b>Strength</b>: ${strengthDays} days/week<br>
+        - Main lifts: squat/hinge + push + pull + core<br>
+        - Intensity: moderate (RPE 7–9), progressive overload weekly<br><br>
+      • <b>Cardio / conditioning</b>: ${cardioDays} days/week<br>
+        - Zone 2 (comfortable pace) 25–45 min OR short intervals + recovery
+    `;
+  }
+
+  function mealPlanText({country, goal}){
+    const c = (country || "").toLowerCase();
+    const foods = {
+      "united states": { staples:["oats","brown rice","quinoa","beans","greek yogurt"], proteins:["chicken","eggs","salmon","lentils","lean beef"], veg:["spinach","broccoli","mixed salads","peppers","tomatoes"], fats:["olive oil","avocado","nuts","seeds"] },
+      "india": { staples:["millet (ragi/jowar)","brown rice","chana","curd (dahi)","whole wheat roti"], proteins:["dal","paneer (low-fat)","chicken","eggs","soy chunks"], veg:["bhindi","lauki","cauliflower","spinach","tomatoes"], fats:["mustard oil (moderate)","peanuts","sesame seeds","ghee (small)"] },
+      "united kingdom": { staples:["porridge oats","potatoes","brown rice","beans","greek yogurt"], proteins:["chicken","tuna","eggs","lentils","lean turkey"], veg:["broccoli","mixed greens","carrots","tomatoes","peppers"], fats:["olive oil","walnuts","avocado"] },
+      "canada": { staples:["oats","quinoa","lentils","beans","greek yogurt"], proteins:["salmon","eggs","chicken","tofu","lean beef"], veg:["kale","broccoli","berries","tomatoes","peppers"], fats:["olive oil","nuts","seeds"] },
+      "australia": { staples:["brown rice","oats","sweet potato","lentils","yogurt"], proteins:["lean beef","chicken","eggs","fish","tofu"], veg:["salad greens","broccoli","carrots","tomatoes"], fats:["olive oil","avocado","macadamias"] },
+      "germany": { staples:["rye bread","oats","potatoes","quark","lentils"], proteins:["eggs","chicken","tuna","beans","low-fat dairy"], veg:["cabbage","spinach","tomatoes","cucumbers"], fats:["olive oil","nuts","seeds"] },
+      "france": { staples:["oats","lentils","brown rice","whole grains","yogurt"], proteins:["eggs","fish","chicken","lentils","tofu"], veg:["greens","tomatoes","zucchini","broccoli"], fats:["olive oil","nuts","avocado"] },
+      "brazil": { staples:["beans","rice","cassava (moderate)","quinoa","yogurt"], proteins:["chicken","eggs","fish","tofu","lentils"], veg:["greens","tomatoes","broccoli","peppers"], fats:["olive oil","avocado","nuts","seeds"] },
+      "japan": { staples:["rice (portion controlled)","miso","oats","edamame","buckwheat"], proteins:["fish","tofu","eggs","chicken","soybeans"], veg:["seaweed","spinach","cucumber","broccoli","mushrooms"], fats:["sesame oil (moderate)","avocado","nuts"] },
+      "south africa": { staples:["maize meal (controlled)","brown rice","beans","oats","sweet potato"], proteins:["chicken","eggs","fish","lentils","beans"], veg:["spinach","tomatoes","carrots","cabbage"], fats:["olive oil","avocado","nuts"] },
+      "nigeria": { staples:["beans","rice","yam (portion)","oats","plantain (portion)"], proteins:["eggs","fish","chicken","beans","tofu"], veg:["greens","okra","tomatoes","onions"], fats:["peanut oil (moderate)","olive oil","nuts"] },
+      "kenya": { staples:["beans","rice","oats","ugali (controlled)","lentils"], proteins:["eggs","fish","chicken","lentils","tofu"], veg:["greens","spinach","tomatoes","cabbage"], fats:["olive oil","avocado","nuts"] },
+      "mexico": { staples:["beans","rice (portion)","tortillas (whole/controlled)","oats","quinoa"], proteins:["fish","eggs","chicken","lentils","tofu"], veg:["tomatoes","onions","peppers","greens","avocado"], fats:["olive oil","avocado","nuts"] }
+    };
+    const key = Object.keys(foods).find(k => k === c) || "united states";
+    const f = foods[key];
+
+    const goalLine = (goal === "lose")
+      ? "Focus on high-volume vegetables + lean proteins. Keep carbs around training times."
+      : (goal === "gain")
+        ? "Focus on nutrient-dense carbs + enough protein. Add healthy fats for calorie surplus."
+        : "Balance carbs and fats. Keep protein consistent daily.";
+
+    return `
+      <b>3-meal template for ${country}:</b><br><br>
+      • <b>Breakfast</b>: ${f.staples[0]} + ${f.proteins[1]} + ${f.veg[3]}<br>
+      • <b>Lunch</b>: ${f.proteins[0]} + ${f.staples[1]} + salad/veg bowl<br>
+      • <b>Dinner</b>: fish/tofu/chicken + roasted/steamed vegetables + ${f.fats[0]} dressing<br><br>
+      <b>Goal guide:</b> ${goalLine}
+    `;
+  }
+
+  // ======= Compute all 12 at once =======
+  function computeAll(inputs){
+    const bmi = calcBMI({heightCm: inputs.heightCm, weightKg: inputs.weightKg}); // #1
+    const bmr = calcBMR({sex: inputs.sex, age: inputs.age, heightCm: inputs.heightCm, weightKg: inputs.weightKg}); // #2
+    const tdee = calcTDEE({bmr, activity: inputs.activity}); // #3
+    const targetCalories = calcTargetCalories({tdee, goal: inputs.goal}); // #4
+    const bodyFatPct = estimateBodyFatPercent({bmi, sex: inputs.sex}); // #5
+    const lbmKg = calcLeanBodyMass({weightKg: inputs.weightKg, bodyFatPct}); // #6
+    const idealRange = millerIdealWeightKgRange({heightCm: inputs.heightCm, sex: inputs.sex}); // #7
+    const macros = calcMacros({calories: targetCalories, goal: inputs.goal}); // #8
+    const waterL = calcWaterL({weightKg: inputs.weightKg}); // #9
+    const sleep = sleepRecommendation({goal: inputs.goal, activity: inputs.activity, trainingFrequency: inputs.trainingFrequency}); // #10
+    const hr = hrZones({age: inputs.age}); // #11
+
+    // #12
+    const goalKg = (idealRange.lowKg + idealRange.highKg)/2;
+    const weeklyDeltaKg = kgWeeklyDeltaForGoal(inputs.goal);
+    const weeks = estimateWeeksToReach({currentKg: inputs.weightKg, goalKg, weeklyDeltaKg});
+
+    return {
+      bmi, bmiCat: bmiCategory(bmi),
+      bmr, tdee, targetCalories,
+      bodyFatPct, lbmKg,
+      idealRange,
+      macros: { ...macros, proteinPct: macros.preset.proteinPct, carbsPct: macros.preset.carbsPct, fatPct: macros.preset.fatPct },
+      waterL,
+      sleep,
+      hr,
+      toGoal: { currentKg: inputs.weightKg, goalKg, weeklyDeltaKg, weeks },
+      workoutText: workoutPlanText(inputs),
+      mealText: mealPlanText(inputs)
+    };
+  }
+
+  // ======= UI render =======
+  function renderTeaser(res){
+    $("tTeaserBMI").textContent = fmt(res.bmi,1);
+    $("tTeaserBMIClass").textContent = res.bmiCat.label;
+    $("tTeaserTDEE").textContent = `${fmtSmart(res.tdee)} kcal/day`;
+    $("tTeaserTDEEDesc").textContent = `Activity multiplier ×${fmtSmart(window.__inputs.activity)}`;
+    $("tTeaserTargetCals").textContent = `${fmtSmart(res.targetCalories)} kcal/day`;
+    $("tTeaserTargetDesc").textContent = parseGoal(window.__inputs.goal).label;
+    $("tTeaserWater").textContent = `${fmtSmart(res.waterL)} L`;
+  }
+
+  function renderFull(res, inputs){
+    $("cBMI").textContent = fmt(res.bmi,1);
+    $("cBMIClass").textContent = res.bmiCat.label;
+    $("bmiMeter").style.width = `${clamp(res.bmiCat.meter,0,100)}%`;
+
+    $("cBMR").textContent = `${fmtSmart(res.bmr)} kcal/day`;
+    $("cBMRDesc").textContent = `${inputs.sex === "male" ? "Male" : "Female"} • Mifflin–St Jeor`;
+
+    $("cTDEE").textContent = `${fmtSmart(res.tdee)} kcal/day`;
+    $("cTDEEDesc").textContent = `Activity multiplier: ×${fmtSmart(inputs.activity)}`;
+
+    $("cTargetCals").textContent = `${fmtSmart(res.targetCalories)} kcal/day`;
+    $("cTargetDesc").textContent = `${parseGoal(inputs.goal).label} (±500 heuristic)`;
+
+    $("cBF").textContent = `${fmt(res.bodyFatPct,1)}%`;
+    $("cLBM").textContent = `${fmtSmart(res.lbmKg)} kg`;
+
+    $("cIdealRange").textContent = `${fmtSmart(res.idealRange.lowKg)}–${fmtSmart(res.idealRange.highKg)} kg`;
+
+    $("cMacros").textContent =
+      `P ${Math.round(res.macros.proteinPct)}% • C ${Math.round(res.macros.carbsPct)}% • F ${Math.round(res.macros.fatPct)}%`;
+
+    $("cMacroGrams").textContent =
+      `Protein ${fmtSmart(res.macros.proteinG)} g • Carbs ${fmtSmart(res.macros.carbsG)} g • Fats ${fmtSmart(res.macros.fatG)} g`;
+
+    $("cWater").textContent = `${fmtSmart(res.waterL)} L`;
+    $("cSleep").textContent = `${fmtSmart(res.sleep.lo)}–${fmtSmart(res.sleep.hi)} hours`;
+
+    $("cHR").textContent = `HRmax ${fmtSmart(res.hr.hrMax)} bpm`;
+    $("cHRDesc").textContent = `Fat burn: ${Math.round(res.hr.fatLow)}–${Math.round(res.hr.fatHigh)} bpm • Cardio: ${Math.round(res.hr.cardioLow)}–${Math.round(res.hr.cardioHigh)} bpm`;
+
+    $("cToGoal").textContent = `${fmtSmart(res.toGoal.currentKg)} kg → ${fmtSmart(res.toGoal.goalKg)} kg`;
+    $("cToGoalDesc").textContent = (res.toGoal.weeklyDeltaKg === 0)
+      ? `Maintenance goal — no major change.`
+      : `Estimated pace: ~${fmtSmart(Math.abs(res.toGoal.weeklyDeltaKg))} kg/week • ${res.toGoal.weeks ? res.toGoal.weeks + " weeks" : "—"}`;
+
+    $("workoutPlan").innerHTML = res.workoutText;
+    $("mealPlan").innerHTML = res.mealText;
+
+    // Chart: simple demo dataset
+    renderChartDemo(inputs);
+  }
+
+  // Simple demo chart (no Firebase yet)
+  let chart = null;
+  function renderChartDemo(inputs){
+    const labels = ["W-6","W-4","W-2","Now"];
+    const base = inputs.weightKg;
+    const weekly = kgWeeklyDeltaForGoal(inputs.goal);
+    const data = [
+      base - (weekly*3),
+      base - (weekly*2),
+      base - (weekly*1),
+      base
+    ];
+
+    const canvas = $("historyChart");
+    if (!canvas) return;
+    if (chart) chart.destroy();
+
+    chart = new Chart(canvas, {
+      type:"line",
+      data:{
+        labels,
+        datasets:[{
+          label:"Weight (kg)",
+          data: data.map(x=>+x.toFixed(1)),
+          borderColor:"rgba(16,185,129,1)",
+          backgroundColor:"rgba(16,185,129,.12)",
+          fill:true,
+          tension:0.25,
+          pointRadius:4
+        }]
+      },
+      options:{
+        responsive:true,
+        plugins:{ legend:{ display:true } },
+        scales:{ y:{ title:{ display:true, text:"kg" }, beginAtZero:false } }
+      }
+    });
+  }
+
+  // ======= Pro gating (prototype flag) =======
+  function getProAccess(){
+    try{ return localStorage.getItem("atomic_isPro") === "true"; }catch(e){ return false; }
+  }
+
+  function syncAccessUI(){
+    const isPro = getProAccess();
+    const pill = $("proPill");
+    if (isPro){
+      pill.textContent = "Pro access: Active";
+      pill.style.borderColor = "rgba(16,185,129,.55)";
+      pill.style.background = "rgba(16,185,129,.10)";
+      pill.style.color = "#065f46";
+      $("fullReport").classList.remove("hidden");
+      $("downloadHint").textContent = "Pro enabled — you can download anytime.";
+      $("downloadPdfBtn").disabled = false;
+      $("fullReportUnlockedNote").classList.remove("hidden");
+    } else {
+      pill.textContent = "Pro access: Locked";
+      pill.style.borderColor = "rgba(107,114,128,.35)";
+      pill.style.background = "rgba(107,114,128,.10)";
+      pill.style.color = "#374151";
+      $("fullReport").classList.add("hidden");
+      $("downloadHint").textContent = "Locked until Pro.";
+      $("downloadPdfBtn").disabled = true;
+      $("fullReportUnlockedNote").classList.add("hidden");
+    }
+  }
+
+  // ======= main submit =======
+  (function main(){
+    syncAccessUI();
+    $("downloadPdfBtn").disabled = true;
+
+    $("inputForm").addEventListener("submit", (e)=>{
+      e.preventDefault();
+
+      window.__inputs = {
+        sex: $("sex").value,
+        age: Number($("age").value),
+        heightCm: Number($("heightCm").value),
+        weightKg: Number($("weightKg").value),
+        activity: Number($("activity").value),
+        goal: $("goal").value,
+        country: $("country").value,
+        trainingFrequency: Number($("trainingFrequency").value)
+      };
+
+      const i = window.__inputs;
+      if (![i.age, i.heightCm, i.weightKg, i.activity].every(Number.isFinite)){
+        toast("Check inputs","Please enter valid numbers.");
+        return;
+      }
+
+      const res = computeAll(i);
+
+      // teaser
+      $("teaserEmpty").classList.add("hidden");
+      $("teaserWrap").classList.remove("hidden");
+      renderTeaser(res);
+
+      // full
+      syncAccessUI();
+      if (getProAccess()){
+        renderFull(res, i);
+      }
+
+      window.__latestResults = res;
+
+      // Save locally for refresh
+      try{
+        localStorage.setItem("atomic_last_profile", JSON.stringify({inputs:i, results:res}));
+      }catch(e){}
+    });
+
+    // Load last profile if exists
+    try{
+      const raw = localStorage.getItem("atomic_last_profile");
+      if (raw){
+        const parsed = JSON.parse(raw);
+        if (parsed.inputs && parsed.results){
+          window.__inputs = parsed.inputs;
+          $("teaserEmpty").classList.add("hidden");
+          $("teaserWrap").classList.remove("hidden");
+          renderTeaser(parsed.results);
+
+          syncAccessUI();
+          if (getProAccess()){
+            renderFull(parsed.results, parsed.inputs);
+          }
+        }
+      }
+    }catch(e){}
+
+    // Pay buttons (backend not yet connected in this file; they will be wired when /api/create-checkout exists)
+    if ($("payMonthly")) $("payMonthly").addEventListener("click", ()=> toast("Paywalled", "Connect /api/create-checkout next."));
+    if ($("payYearly")) $("payYearly").addEventListener("click", ()=> toast("Paywalled", "Connect /api/create-checkout next."));
+    $("downloadPdfBtn").addEventListener("click", ()=> toast("Locked", "Enable Pro after payment to unlock downloads."));
+  })();
+</script>

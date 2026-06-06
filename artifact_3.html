@@ -1,0 +1,275 @@
+<div class="container">
+  <div class="card">
+    <div class="header">
+      <div class="brand">
+        <h1>Atomic Diets</h1>
+        <p>Global health intelligence — instant teaser + Pro unlock</p>
+      </div>
+      <div class="pill no-print" id="proPill">Checking access…</div>
+    </div>
+
+    <div class="grid">
+      <!-- LEFT: Form -->
+      <div>
+        <div class="section" style="padding-top:0;">
+          <h2>One-time inputs</h2>
+          <p class="subtle">Fill once. We compute your 12 insights automatically.</p>
+
+          <form id="inputForm" class="no-print">
+            <div class="form-grid">
+              <div>
+                <label for="sex">Sex</label>
+                <select id="sex" required>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                </select>
+              </div>
+
+              <div>
+                <label for="age">Age (years)</label>
+                <input id="age" type="number" min="10" max="99" step="1" required placeholder="e.g., 29">
+              </div>
+
+              <div>
+                <label for="heightCm">Height (cm)</label>
+                <input id="heightCm" type="number" min="120" max="230" step="0.1" required placeholder="e.g., 175">
+              </div>
+
+              <div>
+                <label for="weightKg">Weight (kg)</label>
+                <input id="weightKg" type="number" min="30" max="220" step="0.1" required placeholder="e.g., 72">
+              </div>
+
+              <div>
+                <label for="activity">Activity level</label>
+                <select id="activity" required>
+                  <option value="1.2">Sedentary (desk work)</option>
+                  <option value="1.375">Light (1–3x/week)</option>
+                  <option value="1.55">Moderate (3–5x/week)</option>
+                  <option value="1.725">Very active (6–7x/week)</option>
+                  <option value="1.9">Extra active (athlete / intense)</option>
+                </select>
+              </div>
+
+              <div>
+                <label for="goal">Goal</label>
+                <select id="goal" required>
+                  <option value="lose">Lose fat</option>
+                  <option value="maintenance" selected>Maintain</option>
+                  <option value="gain">Gain muscle / weight</option>
+                </select>
+              </div>
+
+              <div>
+                <label for="country">Country</label>
+                <select id="country" required>
+                  <option value="United States">United States</option>
+                  <option value="India">India</option>
+                  <option value="United Kingdom">United Kingdom</option>
+                  <option value="Canada">Canada</option>
+                  <option value="Australia">Australia</option>
+                  <option value="Germany">Germany</option>
+                  <option value="France">France</option>
+                  <option value="Brazil">Brazil</option>
+                  <option value="Japan">Japan</option>
+                  <option value="South Africa">South Africa</option>
+                  <option value="Nigeria">Nigeria</option>
+                  <option value="Kenya">Kenya</option>
+                  <option value="Mexico">Mexico</option>
+                </select>
+              </div>
+
+              <div>
+                <label for="trainingFrequency">Training frequency (days/week)</label>
+                <input id="trainingFrequency" type="number" min="0" max="7" step="1" value="3" required>
+              </div>
+            </div>
+
+            <div class="hr"></div>
+
+            <div class="actions">
+              <button type="submit" class="btn btn-accent">Generate report</button>
+              <div class="small-note">Teaser now • Full Pro after payment</div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- RIGHT: Teaser + Paywall -->
+      <div>
+        <div class="section">
+          <h2>Instant teaser</h2>
+          <p class="subtle">Preview of your results immediately.</p>
+
+          <div id="teaserEmpty" class="teaser-grid">
+            <div class="badge">Enter your details to generate your teaser</div>
+            <div class="small-note">Your data stays on your device until you choose Pro.</div>
+          </div>
+
+          <div id="teaserWrap" class="hidden">
+            <div class="calc-list" style="margin-top:12px;">
+              <div class="calc-item">
+                <div class="k">BMI</div>
+                <div class="v" id="tTeaserBMI">—</div>
+                <div class="d" id="tTeaserBMIClass">—</div>
+              </div>
+              <div class="calc-item">
+                <div class="k">TDEE (daily)</div>
+                <div class="v" id="tTeaserTDEE">—</div>
+                <div class="d" id="tTeaserTDEEDesc">—</div>
+              </div>
+              <div class="calc-item">
+                <div class="k">Target calories</div>
+                <div class="v" id="tTeaserTargetCals">—</div>
+                <div class="d" id="tTeaserTargetDesc">—</div>
+              </div>
+              <div class="calc-item">
+                <div class="k">Water intake</div>
+                <div class="v" id="tTeaserWater">—</div>
+              </div>
+            </div>
+
+            <div class="hr"></div>
+
+            <div class="paywall no-print" id="paywallBox">
+              <h2 style="margin:0 0 6px 0;">Unlock Pro</h2>
+              <div class="price-grid">
+                <div class="plan">
+                  <strong>Pro Monthly</strong>
+                  <div class="price">$27</div>
+                  <div style="margin-top:12px;">
+                    <button class="btn btn-primary" type="button" id="payMonthly">Pay Monthly</button>
+                  </div>
+                </div>
+                <div class="plan">
+                  <strong>Pro Yearly</strong>
+                  <div class="price">$249</div>
+                  <div style="margin-top:12px;">
+                    <button class="btn btn-primary" type="button" id="payYearly">Pay Yearly</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="fullReportUnlockedNote" class="hidden" style="margin-top:14px;">
+              <div class="badge">Pro unlocked — full report ready.</div>
+            </div>
+          </div>
+
+          <div class="section no-print" style="padding-top:0;">
+            <h2>Downloads</h2>
+            <button class="btn btn-ghost" type="button" id="downloadPdfBtn">Download PDF</button>
+            <div class="small-note" id="downloadHint" style="margin-top:10px;">Locked until Pro.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- FULL REPORT -->
+    <div id="fullReport" class="section hidden">
+      <h2>Full Pro report</h2>
+
+      <div class="calc-list">
+        <div class="calc-item">
+          <div class="k">1) BMI</div>
+          <div class="v" id="cBMI">—</div>
+          <div class="d" id="cBMIClass">—</div>
+          <div class="meter"><span id="bmiMeter"></span></div>
+        </div>
+        <div class="calc-item">
+          <div class="k">2) BMR</div>
+          <div class="v" id="cBMR">—</div>
+          <div class="d" id="cBMRDesc">—</div>
+        </div>
+        <div class="calc-item">
+          <div class="k">3) TDEE</div>
+          <div class="v" id="cTDEE">—</div>
+          <div class="d" id="cTDEEDesc">—</div>
+        </div>
+        <div class="calc-item">
+          <div class="k">4) Goal calories</div>
+          <div class="v" id="cTargetCals">—</div>
+          <div class="d" id="cTargetDesc">—</div>
+        </div>
+        <div class="calc-item">
+          <div class="k">5) Estimated body fat %</div>
+          <div class="v" id="cBF">—</div>
+          <div class="d">BMI-based estimate</div>
+        </div>
+        <div class="calc-item">
+          <div class="k">6) Lean body mass</div>
+          <div class="v" id="cLBM">—</div>
+          <div class="d">Weight minus fat mass</div>
+        </div>
+        <div class="calc-item">
+          <div class="k">7) Ideal weight range</div>
+          <div class="v" id="cIdealRange">—</div>
+          <div class="d">Miller ideal weight range approximation</div>
+        </div>
+        <div class="calc-item">
+          <div class="k">8) Macro split</div>
+          <div class="v" id="cMacros">—</div>
+          <div class="d" id="cMacroGrams">—</div>
+        </div>
+        <div class="calc-item">
+          <div class="k">9) Water intake</div>
+          <div class="v" id="cWater">—</div>
+          <div class="d">Weight × 0.035 (liters)</div>
+        </div>
+        <div class="calc-item">
+          <div class="k">10) Sleep recommendation</div>
+          <div class="v" id="cSleep">—</div>
+        </div>
+        <div class="calc-item">
+          <div class="k">11) Heart rate zones</div>
+          <div class="v" id="cHR">—</div>
+          <div class="d" id="cHRDesc">—</div>
+        </div>
+        <div class="calc-item">
+          <div class="k">12) Weight to goal</div>
+          <div class="v" id="cToGoal">—</div>
+          <div class="d" id="cToGoalDesc">—</div>
+        </div>
+      </div>
+
+      <div class="hr"></div>
+
+      <div class="calc-list" style="grid-template-columns:1fr 1fr;">
+        <div class="calc-item">
+          <div class="k">Workout plan</div>
+          <div class="d" id="workoutPlan">—</div>
+        </div>
+        <div class="calc-item">
+          <div class="k">Country meal plan</div>
+          <div class="d" id="mealPlan">—</div>
+        </div>
+      </div>
+
+      <div class="hr"></div>
+
+      <div class="calc-item">
+        <div class="k">Progress tracker</div>
+        <div class="d">Prototype chart (local demo)</div>
+        <div style="margin-top:10px;">
+          <canvas id="historyChart" height="120"></canvas>
+        </div>
+      </div>
+
+      <div class="hr"></div>
+
+      <div class="section no-print" style="padding:0; margin-top:0;">
+        <div class="calc-item">
+          <div class="k">PDF download</div>
+          <div class="d">Uses browser Print → Save as PDF</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="printRoot" style="display:none;"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast">
+  <strong id="toastTitle">Notice</strong>
+  <div id="toastMsg">—</div>
+</div>
